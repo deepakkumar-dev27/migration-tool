@@ -1,0 +1,14 @@
+name: app
+type: "python:3.13"
+
+dependencies:
+    python3:
+        pip: "*"
+
+hooks:
+    build: |
+        pip install -r requirements.txt
+
+web:
+    commands:
+        start: "python app.py"

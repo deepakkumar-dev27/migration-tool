@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MongoDB to PostgreSQL Migration</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f5f5f5;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        .main-container {
+            max-width: 1400px;
+            margin: 40px auto;
+            padding: 0 20px;
+        }
+        .config-section {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 0;
+        }
+        .logs-section {
+            background: white;
+            border-radius: 8px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 0;
+        }
+        .section-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 25px;
+            color: #333;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        .form-label {
+            font-size: 14px;
+            font-weight: 500;
+            color: #555;
+            margin-bottom: 8px;
+            display: block;
+        }
+        .form-control {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 6px 12px;
+            font-size: 14px;
+            width: 100%;
+            transition: border-color 0.2s;
+        }
+        .form-control:focus {
+            border-color: #007bff;
+            box-shadow: 0 0 0 2px rgba(0,123,255,0.25);
+            outline: none;
+        }
+        .start-btn {
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 12px 30px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+        }
+        .start-btn:hover:not(:disabled) {
+            background: #0056b3;
+            transform: translateY(-2px);
+        }
+        .start-btn:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .start-btn.migrating {
+            background: #28a745;
+            animation: springPulse 1.5s ease-in-out infinite;
+        }
+        .start-btn.success {
+            background: #28a745;
+            animation: successBounce 0.6s ease-out;
+        }
+        @keyframes springPulse {
+            0%, 100% {
+                transform: scale(1);
+            }
+            50% {
+                transform: scale(1.05);
+            }
+        }
+        @keyframes successBounce {
+            0% {
+                transform: scale(1);
+            }
+            50% {
+                transform: scale(1.1);
+            }
+            100% {
+                transform: scale(1);
+            }
+        }
+        .log-window {
+            background: #000;
+            color: #00ff00;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 15px;
+            border-radius: 4px;
+            height: 730px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            border: 1px solid #ddd;
+        }
+        .log-window::-webkit-scrollbar {
+            width: 8px;
+        }
+        .log-window::-webkit-scrollbar-track {
+            background: #222;
+        }
+        .log-window::-webkit-scrollbar-thumb {
+            background: #555;
+            border-radius: 4px;
+        }
+        
+        /* Overlay Loader Styles */
+        .overlay-loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            backdrop-filter: blur(5px);
+        }
+        .overlay-loader.show {
+            display: flex;
+        }
+        .loader-content {
+            text-align: center;
+            color: white;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 40px;
+            border-radius: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #007bff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .loader-text {
+            font-size: 18px;
+            font-weight: 500;
+            margin-bottom: 10px;
+        }
+        .loader-subtext {
+            font-size: 14px;
+            opacity: 0.8;
+            animation: pulse 2s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 0.8; }
+            50% { opacity: 0.4; }
+        }
+    </style>
+</head>
+<body>
+    <div class="main-container">
+        <form id="configForm">
+            <div class="row g-4">
+                <!-- MongoDB Configuration -->
+                <div class="col-md-6">
+                    <div class="config-section">
+                        <h2 class="section-title">🍃 MongoDB Configuration</h2>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Connection Type</label>
+                            <select class="form-control" id="mongoConnection" required>
+                                <option value="mongodb">MongoDB</option>
+                                <option value="mongodb+srv">MongoDB Atlas (SRV)</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Host</label>
+                            <input type="text" class="form-control" id="mongoHost" placeholder="localhost or cluster.mongodb.net" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Port</label>
+                            <input type="number" class="form-control" id="mongoPort" placeholder="27017" value="27017">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Username</label>
+                            <input type="text" class="form-control" id="mongoUser" placeholder="username">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Password</label>
+                            <input type="password" class="form-control" id="mongoPassword" placeholder="••••••••">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Database</label>
+                            <input type="text" class="form-control" id="mongoDb" placeholder="database_name" required>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- PostgreSQL Configuration -->
+                <div class="col-md-6">
+                    <div class="config-section">
+                        <h2 class="section-title">🐘 PostgreSQL Configuration</h2>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Host</label>
+                            <input type="text" class="form-control" id="pgHost" placeholder="localhost" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Port</label>
+                            <input type="number" class="form-control" id="pgPort" placeholder="5432" value="5432" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Username</label>
+                            <input type="text" class="form-control" id="pgUser" placeholder="myuser" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Password</label>
+                            <input type="password" class="form-control" id="pgPassword" placeholder="••••••••" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">Database</label>
+                            <input type="text" class="form-control" id="pgDb" placeholder="mydb" required>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Migration Options and Button -->
+            <div class="row g-4 mt-3">
+                <div class="col-12">
+                    <div class="config-section">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label class="form-label">Migration Mode</label>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio" name="migrationMode" id="schemaOnly" value="schema_only">
+                                        <label class="form-check-label" for="schemaOnly">
+                                            📋 Schema Only (Create tables without data)
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio" name="migrationMode" id="schemaData" value="schema_data" checked>
+                                        <label class="form-check-label" for="schemaData">
+                                            🚀 Schema + Data (Full migration)
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="radio" name="migrationMode" id="schemaDataCdc" value="schema_data_cdc">
+                                        <label class="form-check-label" for="schemaDataCdc">
+                                            ⚡ Schema + Data + CDC (Real-time sync)
+                                        </label>
+                                    </div>
+                                    <div class="form-text text-muted mt-2" id="cdcNote" style="display: none;">
+                                        <small><strong>Note:</strong> CDC requires MongoDB to run in replica set mode for change streams to work.</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 d-flex align-items-end">
+                                <div class="w-100">
+                                    <button type="submit" class="start-btn" id="startBtn">
+                                        🚀 Start Migration
+                                    </button>
+                                    
+                                    <!-- CDC Controls (hidden by default) -->
+                                    <div id="cdcControls" class="mt-3" style="display: none;">
+                                        <div class="btn-group w-100" role="group">
+                                            <button type="button" class="btn btn-success btn-sm" id="cdcResumeBtn" onclick="resumeCDC()">
+                                                ▶️ Resume CDC
+                                            </button>
+                                            <button type="button" class="btn btn-warning btn-sm" id="cdcPauseBtn" onclick="pauseCDC()">
+                                                ⏸️ Pause CDC
+                                            </button>
+                                            <button type="button" class="btn btn-danger btn-sm" id="cdcStopBtn" onclick="stopCDC()">
+                                                ⏹️ Stop CDC
+                                            </button>
+                                        </div>
+                                        <div class="mt-2">
+                                            <small class="text-muted" id="cdcStatus">CDC Status: Idle</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </form>
+        
+        <div class="row g-4 mt-3">
+            <!-- Logs Section -->
+            <div class="col-12">
+                <div class="logs-section">
+                    <h2 class="section-title">📊 Migration Logs</h2>
+                    <div class="log-window" id="logWindow">[INFO] Waiting for migration to start...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Overlay Loader -->
+    <div class="overlay-loader" id="overlayLoader">
+        <div class="loader-content">
+            <div class="spinner"></div>
+            <div class="loader-text" id="loaderText">🚀 Starting Migration...</div>
+            <div class="loader-subtext" id="loaderSubtext">Please wait while we process your request</div>
+        </div>
+    </div>
+
+                <!-- Error Modal -->
+                <div class="modal fade" id="errorModal" tabindex="-1" aria-labelledby="errorModalLabel" aria-hidden="true">
+                  <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                      <div class="modal-header bg-danger text-white">
+                        <h5 class="modal-title" id="errorModalLabel">Migration Failed</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                      </div>
+                      <div class="modal-body">
+                        <div class="text-center">
+                          <span style="font-size:3rem; color:#e74c3c;">&#10007;</span>
+                          <p class="mt-2" id="errorMsg">An error occurred during migration.</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <!-- Success Modal -->
+                <div class="modal fade" id="successModal" tabindex="-1" aria-labelledby="successModalLabel" aria-hidden="true">
+                  <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                      <div class="modal-header bg-success text-white">
+                        <h5 class="modal-title" id="successModalLabel">Migration Complete</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                      </div>
+                      <div class="modal-body">
+                        <div class="text-center">
+                          <span style="font-size:3rem; color:#27ae60;">&#10003;</span>
+                          <p class="mt-2">All data migrated successfully!</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const logWindow = document.getElementById('logWindow');
+        const socket = io();
+        
+        console.log('Socket.IO client initialized');
+        
+        // Clear initial message and append log message to window
+        function appendLog(msg) {
+            if (logWindow.textContent === '[INFO] Waiting for migration to start...') {
+                logWindow.textContent = '';
+            }
+            logWindow.textContent += msg + '\n';
+            logWindow.scrollTop = logWindow.scrollHeight;
+        }
+        
+        // Load initial logs
+        fetch('/logs').then(res => res.json()).then(data => {
+            if (data.logs && data.logs.length > 0) {
+                logWindow.textContent = '';
+                data.logs.forEach(appendLog);
+            }
+        });
+        
+        // Socket.IO connection events
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            appendLog('[SYSTEM] Connected to migration server');
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            appendLog('[SYSTEM] Disconnected from migration server');
+        });
+        
+        // Live log updates
+        socket.on('log', data => {
+            console.log('Received log:', data);
+            appendLog(data.msg);
+        });
+        // Listen for migration complete event
+        socket.on('migration_complete', () => {
+            console.log('✅ RECEIVED migration_complete event');
+            appendLog('[SYSTEM] Received migration_complete event');
+            
+            // Hide overlay loader FIRST
+            const overlayLoader = document.getElementById('overlayLoader');
+            overlayLoader.classList.remove('show');
+            
+            const startBtn = document.getElementById('startBtn');
+            startBtn.className = 'start-btn success';
+            startBtn.innerHTML = '✅ Migrated Successfully';
+            startBtn.disabled = false;
+            
+            appendLog('[SYSTEM] Migration completed successfully!');
+            
+            // Small delay to ensure loader is hidden before showing modal
+            setTimeout(() => {
+                const modal = new bootstrap.Modal(document.getElementById('successModal'));
+                modal.show();
+            }, 100);
+            
+            // Reset button after 5 seconds
+            setTimeout(() => {
+                startBtn.className = 'start-btn';
+                startBtn.innerHTML = '🚀 Start Migration';
+            }, 5000);
+        });
+        
+        // Debug: Manual test button (remove after testing)
+        window.testComplete = function() {
+            console.log('Manual test: triggering migration_complete');
+            socket.emit('test_complete');
+            // Manually trigger the event for testing
+            const event = new CustomEvent('migration_complete');
+            socket.emit = socket.emit || function() {};
+            socket.onevent(['migration_complete']);
+        };
+        
+        // Listen for migration failed event
+        socket.on('migration_failed', data => {
+            console.log('Migration failed - updating button', data);
+            
+            // Hide overlay loader FIRST
+            const overlayLoader = document.getElementById('overlayLoader');
+            overlayLoader.classList.remove('show');
+            
+            const startBtn = document.getElementById('startBtn');
+            startBtn.className = 'start-btn';
+            startBtn.innerHTML = '❌ Migration Failed';
+            startBtn.disabled = false;
+            
+            const errorMsg = data && data.error ? data.error : 'An unknown error occurred.';
+            appendLog(`[SYSTEM] Migration failed: ${errorMsg}`);
+            
+            // Small delay to ensure loader is hidden before showing modal
+            setTimeout(() => {
+                document.getElementById('errorMsg').textContent = errorMsg;
+                const errorModal = new bootstrap.Modal(document.getElementById('errorModal'));
+                errorModal.show();
+            }, 100);
+            
+            // Reset button after 5 seconds
+            setTimeout(() => {
+                startBtn.innerHTML = '🚀 Start Migration';
+            }, 5000);
+        });
+        // Polling function to check migration status
+        let statusPollingInterval = null;
+        
+        function startStatusPolling() {
+            if (statusPollingInterval) {
+                clearInterval(statusPollingInterval);
+            }
+            
+            statusPollingInterval = setInterval(() => {
+                fetch('/migration_status')
+                    .then(res => res.json())
+                    .then(status => {
+                        console.log('Migration status:', status);
+                        
+                        if (status.status === 'completed') {
+                            clearInterval(statusPollingInterval);
+                            handleMigrationComplete();
+                        } else if (status.status === 'failed') {
+                            clearInterval(statusPollingInterval);
+                            handleMigrationFailed(status.error);
+                        }
+                    })
+                    .catch(err => {
+                        console.error('Error checking status:', err);
+                    });
+            }, 2000); // Poll every 2 seconds
+        }
+        
+        function handleMigrationComplete() {
+            console.log('✅ Migration completed via polling');
+            appendLog('[SYSTEM] Migration completed successfully!');
+            
+            // Hide overlay loader FIRST
+            const overlayLoader = document.getElementById('overlayLoader');
+            overlayLoader.classList.remove('show');
+            
+            const startBtn = document.getElementById('startBtn');
+            const migrationMode = document.querySelector('input[name="migrationMode"]:checked').value;
+            
+            if (migrationMode === 'schema_data_cdc') {
+                startBtn.className = 'start-btn success';
+                startBtn.innerHTML = '⚡ CDC Active';
+                startBtn.disabled = true;
+                
+                // Show CDC controls
+                const cdcControls = document.getElementById('cdcControls');
+                cdcControls.style.display = 'block';
+                
+                // Start CDC status monitoring
+                startCDCStatusMonitoring();
+            } else {
+                startBtn.className = 'start-btn success';
+                startBtn.innerHTML = '✅ Migrated Successfully';
+                startBtn.disabled = false;
+                
+                // Reset button after 5 seconds
+                setTimeout(() => {
+                    startBtn.className = 'start-btn';
+                    startBtn.innerHTML = '🚀 Start Migration';
+                }, 5000);
+            }
+            
+            // Small delay to ensure loader is hidden before showing modal
+            setTimeout(() => {
+                const successModal = new bootstrap.Modal(document.getElementById('successModal'));
+                successModal.show();
+            }, 100);
+        }
+        
+        function handleMigrationFailed(error) {
+            console.log('❌ Migration failed via polling');
+            appendLog(`[SYSTEM] Migration failed: ${error}`);
+            
+            // Hide overlay loader FIRST
+            const overlayLoader = document.getElementById('overlayLoader');
+            overlayLoader.classList.remove('show');
+            
+            const startBtn = document.getElementById('startBtn');
+            startBtn.className = 'start-btn';
+            startBtn.innerHTML = '❌ Migration Failed';
+            startBtn.disabled = false;
+            
+            // Small delay to ensure loader is hidden before showing modal
+            setTimeout(() => {
+                const errorMsg = error || 'An unknown error occurred.';
+                document.getElementById('errorMsg').textContent = errorMsg;
+                const errorModal = new bootstrap.Modal(document.getElementById('errorModal'));
+                errorModal.show();
+            }, 100);
+            
+            // Reset button after 5 seconds
+            setTimeout(() => {
+                startBtn.className = 'start-btn';
+                startBtn.innerHTML = '🚀 Start Migration';
+            }, 5000);
+        }
+        
+        // Handle MongoDB connection type change
+        document.getElementById('mongoConnection').addEventListener('change', function() {
+            const portField = document.getElementById('mongoPort');
+            const portGroup = portField.closest('.form-group');
+            
+            if (this.value === 'mongodb+srv') {
+                // Hide port field for Atlas SRV connections
+                portGroup.style.display = 'none';
+                portField.removeAttribute('required');
+            } else {
+                // Show port field for regular MongoDB connections
+                portGroup.style.display = 'block';
+                portField.setAttribute('required', 'required');
+            }
+        });
+        
+        // Handle migration mode change
+        document.querySelectorAll('input[name="migrationMode"]').forEach(radio => {
+            radio.addEventListener('change', function() {
+                const cdcNote = document.getElementById('cdcNote');
+                const cdcControls = document.getElementById('cdcControls');
+                
+                if (this.value === 'schema_data_cdc') {
+                    cdcNote.style.display = 'block';
+                } else {
+                    cdcNote.style.display = 'none';
+                    cdcControls.style.display = 'none';
+                }
+            });
+        });
+        
+        // Handle config form submit
+        document.getElementById('configForm').onsubmit = function(e) {
+            e.preventDefault();
+            console.log('Form submitted - starting migration');
+            
+            // Show overlay loader
+            const overlayLoader = document.getElementById('overlayLoader');
+            const loaderText = document.getElementById('loaderText');
+            const loaderSubtext = document.getElementById('loaderSubtext');
+            
+            // Get migration mode for loader text
+            const migrationMode = document.querySelector('input[name="migrationMode"]:checked').value;
+            let modeText = 'Schema + Data';
+            if (migrationMode === 'schema_only') {
+                modeText = 'Schema Only';
+            } else if (migrationMode === 'schema_data_cdc') {
+                modeText = 'Schema + Data + CDC';
+            }
+            
+            loaderText.textContent = `🚀 Starting ${modeText} Migration...`;
+            loaderSubtext.textContent = migrationMode === 'schema_data_cdc' ? 
+                'Migrating data and starting real-time sync...' : 
+                'Connecting to databases and preparing migration';
+            overlayLoader.classList.add('show');
+            
+            const startBtn = document.getElementById('startBtn');
+            startBtn.disabled = true;
+            startBtn.className = 'start-btn migrating';
+            startBtn.innerHTML = '⚡ Migrating...';
+            
+            appendLog('[SYSTEM] Preparing migration...');
+            
+            // Construct MongoDB URI from individual fields
+            const mongoConnection = document.getElementById('mongoConnection').value;
+            const mongoHost = document.getElementById('mongoHost').value;
+            const mongoPort = document.getElementById('mongoPort').value;
+            const mongoUser = document.getElementById('mongoUser').value;
+            const mongoPassword = document.getElementById('mongoPassword').value;
+            const mongoDb = document.getElementById('mongoDb').value;
+            
+            let mongoUri = mongoConnection + '://';
+            
+            // Add authentication if provided
+            if (mongoUser && mongoPassword) {
+                mongoUri += encodeURIComponent(mongoUser) + ':' + encodeURIComponent(mongoPassword) + '@';
+            }
+            
+            // Add host
+            mongoUri += mongoHost;
+            
+            // Add port (only for non-SRV connections and if port is provided)
+            if (mongoConnection === 'mongodb' && mongoPort) {
+                mongoUri += ':' + mongoPort;
+            }
+            
+            // Add database
+            mongoUri += '/' + mongoDb;
+            
+            console.log('Constructed MongoDB URI:', mongoUri.replace(/:([^:@]+)@/, ':***@')); // Log with masked password
+            
+            const config = {
+                mongoUri: mongoUri,
+                mongoDb: mongoDb,
+                pgHost: document.getElementById('pgHost').value,
+                pgPort: document.getElementById('pgPort').value,
+                pgDb: document.getElementById('pgDb').value,
+                pgUser: document.getElementById('pgUser').value,
+                pgPassword: document.getElementById('pgPassword').value,
+                migrationMode: document.querySelector('input[name="migrationMode"]:checked').value
+            };
+            
+            console.log('Sending migration config:', config);
+            
+            fetch('/start_migration', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(config)
+            }).then(res => res.json()).then(data => {
+                console.log('Migration started successfully:', data);
+                appendLog('[SYSTEM] Migration process initiated...');
+                // Start polling for status updates
+                startStatusPolling();
+            }).catch(err => {
+                console.error('Error starting migration:', err);
+                appendLog('[SYSTEM] Error starting migration: ' + err);
+                
+                // Hide overlay loader
+                document.getElementById('overlayLoader').classList.remove('show');
+                
+                startBtn.className = 'start-btn';
+                startBtn.innerHTML = '🚀 Start Migration';
+                startBtn.disabled = false;
+            });
+        };
+        
+        // CDC Control Functions
+        let cdcStatusInterval = null;
+        
+        function startCDCStatusMonitoring() {
+            // Poll CDC status every 5 seconds
+            cdcStatusInterval = setInterval(updateCDCStatus, 5000);
+            updateCDCStatus(); // Initial update
+        }
+        
+        function stopCDCStatusMonitoring() {
+            if (cdcStatusInterval) {
+                clearInterval(cdcStatusInterval);
+                cdcStatusInterval = null;
+            }
+        }
+        
+        function updateCDCStatus() {
+            fetch('/cdc/status')
+                .then(res => res.json())
+                .then(data => {
+                    const statusElement = document.getElementById('cdcStatus');
+                    const stats = data.stats || {};
+                    
+                    let statusText = `CDC Status: ${data.status.toUpperCase()}`;
+                    if (data.status === 'running') {
+                        statusText += ` | Inserts: ${stats.inserts || 0} | Updates: ${stats.updates || 0} | Deletes: ${stats.deletes || 0}`;
+                        if (stats.errors > 0) {
+                            statusText += ` | Errors: ${stats.errors}`;
+                        }
+                    }
+                    
+                    statusElement.textContent = statusText;
+                    
+                    // Update button states
+                    updateCDCButtonStates(data.status);
+                    
+                    // Log CDC events if any
+                    if (stats.last_event_time) {
+                        const lastEventTime = new Date(stats.last_event_time).toLocaleTimeString();
+                        appendLog(`[CDC] Last sync: ${lastEventTime} | Total: ${(stats.inserts || 0) + (stats.updates || 0) + (stats.deletes || 0)} events`);
+                    }
+                })
+                .catch(err => {
+                    console.error('Error fetching CDC status:', err);
+                });
+        }
+        
+        function updateCDCButtonStates(status) {
+            const resumeBtn = document.getElementById('cdcResumeBtn');
+            const pauseBtn = document.getElementById('cdcPauseBtn');
+            const stopBtn = document.getElementById('cdcStopBtn');
+            
+            // Reset all buttons
+            resumeBtn.disabled = false;
+            pauseBtn.disabled = false;
+            stopBtn.disabled = false;
+            
+            if (status === 'running') {
+                resumeBtn.disabled = true;
+            } else if (status === 'paused') {
+                pauseBtn.disabled = true;
+            } else if (status === 'stopped' || status === 'failed') {
+                resumeBtn.disabled = true;
+                pauseBtn.disabled = true;
+                stopBtn.disabled = true;
+                stopCDCStatusMonitoring();
+            }
+        }
+        
+        function pauseCDC() {
+            fetch('/cdc/pause', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'cdc_paused') {
+                        appendLog('[CDC] Change data capture paused');
+                        updateCDCStatus();
+                    } else {
+                        appendLog('[CDC] Failed to pause: ' + (data.error || 'Unknown error'));
+                    }
+                })
+                .catch(err => {
+                    console.error('Error pausing CDC:', err);
+                    appendLog('[CDC] Error pausing CDC: ' + err);
+                });
+        }
+        
+        function resumeCDC() {
+            fetch('/cdc/resume', { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'cdc_resumed') {
+                        appendLog('[CDC] Change data capture resumed');
+                        updateCDCStatus();
+                    } else {
+                        appendLog('[CDC] Failed to resume: ' + (data.error || 'Unknown error'));
+                    }
+                })
+                .catch(err => {
+                    console.error('Error resuming CDC:', err);
+                    appendLog('[CDC] Error resuming CDC: ' + err);
+                });
+        }
+        
+        function stopCDC() {
+            if (confirm('Are you sure you want to stop CDC? This will end real-time synchronization.')) {
+                fetch('/cdc/stop', { method: 'POST' })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.status === 'cdc_stopped') {
+                            appendLog('[CDC] Change data capture stopped');
+                            updateCDCStatus();
+                            
+                            // Reset migration button
+                            const startBtn = document.getElementById('startBtn');
+                            startBtn.className = 'start-btn';
+                            startBtn.innerHTML = '🚀 Start Migration';
+                            startBtn.disabled = false;
+                            
+                            // Hide CDC controls
+                            document.getElementById('cdcControls').style.display = 'none';
+                        } else {
+                            appendLog('[CDC] Failed to stop: ' + (data.error || 'Unknown error'));
+                        }
+                    })
+                    .catch(err => {
+                        console.error('Error stopping CDC:', err);
+                        appendLog('[CDC] Error stopping CDC: ' + err);
+                    });
+            }
+        }
+    </script>
+</body>
+</html>
